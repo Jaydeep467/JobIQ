@@ -38,3 +38,20 @@ def create_job(
     db.refresh(job)
 
     return job
+
+@router.get(
+    "/",
+    response_model=list[JobResponse],
+)
+def list_jobs(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    jobs = (
+        db.query(Job)
+        .filter(Job.user_id == current_user.id)
+        .order_by(Job.created_at.desc())
+        .all()
+    )
+
+    return jobs

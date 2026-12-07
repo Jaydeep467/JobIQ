@@ -1,6 +1,6 @@
 import pytest
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
@@ -8,7 +8,7 @@ from app.main import app
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
-
+from app.models.job import Job
 
 # -------------------------
 # Fake database
@@ -18,9 +18,11 @@ class FakeDB:
     def __init__(self):
         self.added_objects = []
         self.committed = False
+        self.jobs = []
 
     def add(self, obj):
         self.added_objects.append(obj)
+        self.jobs.append(obj)
 
     def commit(self):
         self.committed = True
@@ -29,6 +31,24 @@ class FakeDB:
         obj.id = 1
         obj.created_at = datetime.utcnow()
         obj.updated_at = datetime.utcnow()
+    def query(self, model):
+        self.queried_model = model
+        self.results = self.jobs
+        return self
+
+    def filter(self, condition):
+        self.results = [
+            job for job in self.results
+            if job.user_id == 123
+        ]
+        return self
+
+    def order_by(self, ordering):
+        self.ordering = ordering
+        return self
+
+    def all(self):
+        return self.results
 
 
 fake_user = User(
@@ -190,3 +210,37 @@ def test_create_job_with_missing_required_fields_returns_422(client):
     )
 
     assert response.status_code == 422
+
+def test_list_jobs_returns_only_current_users_jobs(client, fake_db):
+    own_job = Job(
+        id=1,
+        user_id=123,
+        title="Backend Engineer",
+        company="Google",
+        job_description="Python and FastAPI experience required.",
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+
+    another_users_job = Job(
+        id=2,
+        user_id=456,
+        title="Frontend Engineer",
+        company="Amazon",
+        job_description="React and TypeScript experience required.",
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+
+    fake_db.jobs.extend([own_job, another_users_job])
+
+    response = client.get("/jobs")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data) == 1
+    assert data[0]["id"] == 1
+    assert data[0]["title"] == "Backend Engineer"
+    assert data[0]["company"] == "Google"
