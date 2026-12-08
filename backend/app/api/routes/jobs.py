@@ -80,3 +80,30 @@ def get_job(
         )
 
     return job
+
+@router.delete(
+    "/{job_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_job(
+    job_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    job = (
+        db.query(Job)
+        .filter(
+            Job.id == job_id,
+            Job.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
+
+    db.delete(job)
+    db.commit()

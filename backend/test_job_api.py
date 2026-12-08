@@ -54,6 +54,8 @@ class FakeDB:
         return self.results
     def first(self):
         return self.results[0] if self.results else None
+    def delete(self, obj):
+        self.jobs.remove(obj)
 
 fake_user = User(
     id=123,
@@ -271,3 +273,21 @@ def test_get_job_by_id(client, fake_db):
     assert data["id"] == 1
     assert data["title"] == "Backend Engineer"
     assert data["company"] == "Google"
+
+def test_delete_job(client, fake_db):
+    job = Job(
+        id=1,
+        user_id=123,
+        title="Backend Engineer",
+        company="Google",
+        job_description="Python and FastAPI experience required.",
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+
+    fake_db.jobs.append(job)
+
+    response = client.delete("/jobs/1")
+
+    assert response.status_code == 204
+    assert job not in fake_db.jobs
