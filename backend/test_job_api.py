@@ -36,10 +36,13 @@ class FakeDB:
         self.results = self.jobs
         return self
 
-    def filter(self, condition):
+    def filter(self, *conditions):
         self.results = [
             job for job in self.results
-            if job.user_id == 123
+            if all([
+                job.id == 1,
+                job.user_id == 123,
+            ])
         ]
         return self
 
@@ -49,7 +52,8 @@ class FakeDB:
 
     def all(self):
         return self.results
-
+    def first(self):
+        return self.results[0] if self.results else None
 
 fake_user = User(
     id=123,
@@ -244,3 +248,26 @@ def test_list_jobs_returns_only_current_users_jobs(client, fake_db):
     assert data[0]["id"] == 1
     assert data[0]["title"] == "Backend Engineer"
     assert data[0]["company"] == "Google"
+
+def test_get_job_by_id(client, fake_db):
+    job = Job(
+        id=1,
+        user_id=123,
+        title="Backend Engineer",
+        company="Google",
+        job_description="Python and FastAPI experience required.",
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+
+    fake_db.jobs.append(job)
+
+    response = client.get("/jobs/1")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["id"] == 1
+    assert data["title"] == "Backend Engineer"
+    assert data["company"] == "Google"
