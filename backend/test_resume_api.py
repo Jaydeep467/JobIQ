@@ -12,7 +12,7 @@ from app.models.user import User
 from app.models.resume import Resume
 from app.api.routes import resumes as resume_routes
 from app.services import resume_service
-
+from app.models.match_history import MatchHistory
 
 # -------------------------
 # Fake database
@@ -22,6 +22,7 @@ class FakeDB:
     def __init__(self):
         self.added_objects = []
         self.committed = False
+        self.resumes = []
 
     def add(self, obj):
         self.added_objects.append(obj)
@@ -34,6 +35,16 @@ class FakeDB:
         obj.created_at = datetime.utcnow()
         obj.updated_at = datetime.utcnow()
 
+    def query(self, model):
+        self.queried_model = model
+        self.results = self.resumes
+        return self
+
+    def filter(self, *conditions):
+        return self
+
+    def first(self):
+        return self.results[0] if self.results else None
 
 fake_user = User(
     id=123,
@@ -363,3 +374,52 @@ def test_match_resume_with_oversized_job_description_returns_422():
     )
 
     assert response.status_code == 422
+
+def test_match_resume_success():
+    resume = Resume(
+        id=1,
+        user_id=1,
+        filename="test_resume.pdf",
+        file_path="uploads/test_resume.pdf",
+        parsed_data={
+            "skills": ["Python", "FastAPI", "SQL"],
+        },
+    )
+    fake_db.resumes.clear()
+    fake_db.added_objects.clear()
+    fake_db.committed = False
+
+    fake_db.resumes.append(resume)
+
+    response = client.post(
+        "/resumes/1/match",
+        json={
+            "job_description": "Python developer with FastAPI experience",
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["resume_id"] == 1
+    assert "matched_skills" in data
+    assert "missing_skills" in data
+    assert "match_percentage" in data
+    assert fake_db.committed is True
+
+    saved_match = next(
+        obj for obj in fake_db.added_objects
+        if isinstance(obj, MatchHistory)
+    )
+
+    assert saved_match.user_id == 123
+    assert saved_match.resume_id == 1
+    assert saved_match.job_description == (
+        "Python developer with FastAPI experience"
+    )
+    assert saved_match.match_result == {
+        key: value
+        for key, value in data.items()
+        if key != "resume_id"
+    }

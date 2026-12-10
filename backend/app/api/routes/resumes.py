@@ -12,6 +12,7 @@ from app.services.docx_service import extract_text_from_docx
 from app.services.resume_parser import parse_resume
 from app.schemas.job_match import JobMatchRequest
 from app.services.job_matcher import match_resume_to_job
+from app.models.match_history import MatchHistory
 
 router = APIRouter(
     prefix="/resumes",
@@ -149,9 +150,20 @@ def match_resume(
         )
 
     match_result = match_resume_to_job(
-        resume.parsed_data,
-        request.job_description,
+    resume.parsed_data,
+    request.job_description,
     )
+
+    match_history = MatchHistory(
+        user_id=current_user.id,
+        resume_id=resume.id,
+        job_description=request.job_description,
+        match_result=match_result,
+    )
+
+    db.add(match_history)
+    db.commit()
+    db.refresh(match_history)
 
     return {
         "resume_id": resume.id,
