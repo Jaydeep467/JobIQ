@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from io import BytesIO
 
 from fastapi.testclient import TestClient
@@ -14,6 +14,7 @@ from app.api.routes import resumes as resume_routes
 from app.services import resume_service
 from app.models.match_history import MatchHistory
 
+
 # -------------------------
 # Fake database
 # -------------------------
@@ -23,6 +24,7 @@ class FakeDB:
         self.added_objects = []
         self.committed = False
         self.resumes = []
+        self.matches = []
 
     def add(self, obj):
         self.added_objects.append(obj)
@@ -37,14 +39,36 @@ class FakeDB:
 
     def query(self, model):
         self.queried_model = model
-        self.results = self.resumes
+
+        if model is Resume:
+            self.results = self.resumes
+        elif model is MatchHistory:
+            self.results = self.matches
+        else:
+            self.results = []
+
         return self
 
     def filter(self, *conditions):
+        for condition in conditions:
+            field_name = condition.left.key
+            expected_value = condition.right.value
+
+            self.results = [
+                obj for obj in self.results
+                if getattr(obj, field_name) == expected_value
+            ]
+
         return self
 
     def first(self):
         return self.results[0] if self.results else None
+    def order_by(self, ordering):
+        self.ordering = ordering
+        return self
+
+    def all(self):
+        return self.results
 
 fake_user = User(
     id=123,
@@ -378,7 +402,7 @@ def test_match_resume_with_oversized_job_description_returns_422():
 def test_match_resume_success():
     resume = Resume(
         id=1,
-        user_id=1,
+        user_id=123,
         filename="test_resume.pdf",
         file_path="uploads/test_resume.pdf",
         parsed_data={
@@ -423,3 +447,72 @@ def test_match_resume_success():
         for key, value in data.items()
         if key != "resume_id"
     }
+
+def test_get_match_history():
+    fake_db.resumes.clear()
+    fake_db.added_objects.clear()
+
+    match = MatchHistory(
+        id=1,
+        user_id=123,
+        resume_id=1,
+        job_description="Python developer with FastAPI experience",
+        match_result={
+            "matched_skills": ["Python", "FastAPI"],
+            "missing_skills": ["AWS"],
+            "match_percentage": 66.67,
+            "total_skills": 3,
+            "matched_count": 2,
+            "missing_count": 1,
+        },
+        created_at=datetime.now(timezone.utc),
+    )
+
+    fake_db.matches = [match]
+
+    response = client.get("/matches/")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data) == 1
+    assert data[0]["id"] == 1
+    assert data[0]["resume_id"] == 1
+    assert data[0]["match_result"]["match_percentage"] == 66.67
+    assert data[0]["job_description"] == (
+        "Python developer with FastAPI experience"
+    )
+
+def test_get_match_history_only_returns_current_users_matches():
+    fake_db.matches.clear()
+
+    own_match = MatchHistory(
+        id=1,
+        user_id=123,
+        resume_id=1,
+        job_description="Python developer",
+        match_result={"match_percentage": 90.0},
+        created_at=datetime.now(timezone.utc),
+    )
+
+    another_users_match = MatchHistory(
+        id=2,
+        user_id=456,
+        resume_id=2,
+        job_description="Java developer",
+        match_result={"match_percentage": 80.0},
+        created_at=datetime.now(timezone.utc),
+    )
+
+    fake_db.matches.extend([own_match, another_users_match])
+
+    response = client.get("/matches/")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data) == 1
+    assert data[0]["user_id"] == 123
+    assert data[0]["id"] == 1
