@@ -13,7 +13,7 @@ from app.models.resume import Resume
 from app.api.routes import resumes as resume_routes
 from app.services import resume_service
 from app.models.match_history import MatchHistory
-
+from app.models.job import Job
 
 # -------------------------
 # Fake database
@@ -44,6 +44,8 @@ class FakeDB:
             self.results = self.resumes
         elif model is MatchHistory:
             self.results = self.matches
+        elif model is Job:
+            self.results = self.jobs
         else:
             self.results = []
 
@@ -516,3 +518,124 @@ def test_get_match_history_only_returns_current_users_matches():
     assert len(data) == 1
     assert data[0]["user_id"] == 123
     assert data[0]["id"] == 1
+
+
+def test_match_resume_against_saved_job():
+    resume = Resume(
+        id=1,
+        user_id=123,
+        filename="test_resume.pdf",
+        file_path="uploads/test_resume.pdf",
+        parsed_data={
+            "skills": ["Python", "FastAPI", "SQL"],
+        },
+    )
+
+    job = Job(
+        id=1,
+        user_id=123,
+        title="Backend Engineer",
+        company="Google",
+        job_description=(
+            "Looking for a Python developer "
+            "with FastAPI and PostgreSQL experience."
+        ),
+    )
+
+    fake_db.resumes.clear()
+    fake_db.jobs = [job]
+    fake_db.matches.clear()
+    fake_db.added_objects.clear()
+    fake_db.committed = False
+
+    fake_db.resumes.append(resume)
+
+    response = client.post("/resumes/1/match/1")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["resume_id"] == 1
+    assert data["job_id"] == 1
+
+    assert "matched_skills" in data
+    assert "missing_skills" in data
+    assert "match_percentage" in data
+
+    assert fake_db.committed is True
+
+    saved_match = next(
+        obj for obj in fake_db.added_objects
+        if isinstance(obj, MatchHistory)
+    )
+
+    assert saved_match.user_id == 123
+    assert saved_match.resume_id == 1
+    assert saved_match.job_description == job.job_description
+    assert saved_match.match_result["match_percentage"] == data["match_percentage"]
+
+
+def test_match_resume_against_another_users_job_returns_404():
+    resume = Resume(
+        id=1,
+        user_id=123,
+        filename="test_resume.pdf",
+        file_path="uploads/test_resume.pdf",
+        parsed_data={"skills": ["Python", "FastAPI"]},
+    )
+
+    job = Job(
+        id=2,
+        user_id=456,
+        title="Backend Engineer",
+        company="Google",
+        job_description="Python and FastAPI required.",
+    )
+
+    fake_db.resumes.clear()
+    fake_db.jobs = [job]
+    fake_db.matches.clear()
+    fake_db.added_objects.clear()
+    fake_db.committed = False
+
+    fake_db.resumes.append(resume)
+
+    response = client.post("/resumes/1/match/2")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Job not found"
+    assert fake_db.committed is False
+
+
+def test_match_another_users_resume_against_saved_job_returns_404():
+    resume = Resume(
+        id=1,
+        user_id=456,
+        filename="another_user_resume.pdf",
+        file_path="uploads/another_user_resume.pdf",
+        parsed_data={"skills": ["Python", "FastAPI"]},
+    )
+
+    job = Job(
+        id=2,
+        user_id=123,
+        title="Backend Engineer",
+        company="Google",
+        job_description="Python and FastAPI required.",
+    )
+
+    fake_db.resumes.clear()
+    fake_db.jobs = [job]
+    fake_db.matches.clear()
+    fake_db.added_objects.clear()
+    fake_db.committed = False
+
+    fake_db.resumes.append(resume)
+
+    response = client.post("/resumes/1/match/2")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Resume not found"
+    assert fake_db.committed is False
+

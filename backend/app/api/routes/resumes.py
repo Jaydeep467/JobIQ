@@ -13,6 +13,7 @@ from app.services.resume_parser import parse_resume
 from app.schemas.job_match import JobMatchRequest
 from app.services.job_matcher import match_resume_to_job
 from app.models.match_history import MatchHistory
+from app.models.job import Job
 
 router = APIRouter(
     prefix="/resumes",
@@ -167,5 +168,65 @@ def match_resume(
 
     return {
         "resume_id": resume.id,
+        **match_result,
+    }
+
+
+@router.post("/{resume_id}/match/{job_id}")
+def match_resume_against_saved_job(
+    resume_id: int,
+    job_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    resume = (
+        db.query(Resume)
+        .filter(
+            Resume.id == resume_id,
+            Resume.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if resume is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Resume not found",
+        )
+
+    job = (
+        db.query(Job)
+        .filter(
+            Job.id == job_id,
+            Job.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
+
+    match_result = match_resume_to_job(
+        resume.parsed_data,
+        job.job_description,
+    )
+
+    match_history = MatchHistory(
+        user_id=current_user.id,
+        resume_id=resume.id,
+        job_description=job.job_description,
+        match_result=match_result,
+    )
+
+    db.add(match_history)
+    db.commit()
+    db.refresh(match_history)
+
+    return {
+        "resume_id": resume.id,
+        "job_id": job.id,
         **match_result,
     }
