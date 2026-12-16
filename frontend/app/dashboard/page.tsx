@@ -11,6 +11,12 @@ type User = {
   created_at: string;
 };
 
+type Resume = {
+  id: number;
+  filename: string;
+  created_at: string;
+};
+
 const navigation = [
   { name: "Overview", icon: "▦" },
   { name: "My Resumes", icon: "▤" },
@@ -24,6 +30,11 @@ export default function DashboardPage() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState("Overview");
+  const [resumes, setResumes] = useState<Resume[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [uploadSuccess, setUploadSuccess] = useState("");
+  const [deletingResumeId, setDeletingResumeId] = useState<number | null>(null);
 
   useEffect(() => {
     async function loadCurrentUser() {
@@ -49,6 +60,19 @@ export default function DashboardPage() {
 
         const data = await response.json();
         setUser(data);
+        const resumesResponse = await fetch(
+          "http://127.0.0.1:8000/resumes/",
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (resumesResponse.ok) {
+          const resumesData: Resume[] = await resumesResponse.json();
+          setResumes(resumesData);
+        }
       } catch (error) {
         console.error("Could not load current user:", error);
       } finally {
@@ -62,6 +86,118 @@ export default function DashboardPage() {
   function handleLogout() {
     localStorage.removeItem("access_token");
     router.push("/login");
+  }
+
+  async function handleResumeUpload(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    setUploadError("");
+    setUploadSuccess("");
+
+    const token = localStorage.getItem("access_token");
+
+    if (!token) {
+      router.push("/login");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    setUploading(true);
+
+    try {
+      const response = await fetch(
+        "http://127.0.0.1:8000/resumes/upload",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: formData,
+        }
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || "Resume upload failed.");
+      }
+
+      setUploadSuccess("Resume uploaded successfully!");
+
+      const resumesResponse = await fetch(
+        "http://127.0.0.1:8000/resumes/",
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (resumesResponse.ok) {
+        const resumesData: Resume[] = await resumesResponse.json();
+        setResumes(resumesData);
+      }
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "Something went wrong."
+      );
+    } finally {
+      setUploading(false);
+      event.target.value = "";
+    }
+  }
+
+  async function handleResumeDelete(resumeId: number) {
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this resume?"
+    );
+
+    if (!confirmed) return;
+
+    const token = localStorage.getItem("access_token");
+
+    if (!token) {
+      router.push("/login");
+      return;
+    }
+
+    setDeletingResumeId(resumeId);
+    setUploadError("");
+    setUploadSuccess("");
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/resumes/${resumeId}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || "Could not delete resume.");
+      }
+
+      setResumes((currentResumes) =>
+        currentResumes.filter((resume) => resume.id !== resumeId)
+      );
+
+      setUploadSuccess("Resume deleted successfully!");
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "Something went wrong."
+      );
+    } finally {
+      setDeletingResumeId(null);
+    }
   }
 
   if (loading) {
@@ -324,6 +460,78 @@ export default function DashboardPage() {
                 </div>
               </section>
             </>
+          ) : activeSection === "My Resumes" ? (
+            <section className="space-y-6">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div>
+                  <h3 className="text-lg font-semibold">Your resumes</h3>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Upload and manage your resumes in one place.
+                  </p>
+                </div>
+
+                <label className="inline-flex cursor-pointer items-center justify-center rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700">
+                  {uploading ? "Uploading..." : "Upload resume"}
+                  <input
+                    type="file"
+                    accept=".pdf,.docx"
+                    className="hidden"
+                    onChange={handleResumeUpload}
+                    disabled={uploading}
+                  />
+                </label>
+              </div>
+
+              {uploadError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                  {uploadError}
+                </div>
+              )}
+
+              {uploadSuccess && (
+                <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-700">
+                  {uploadSuccess}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                {resumes.length === 0 ? (
+                  <div className="py-12 text-center">
+                    <div className="text-4xl">📄</div>
+                    <h4 className="mt-4 font-semibold">No resumes uploaded yet</h4>
+                    <p className="mt-2 text-sm text-slate-500">
+                      Upload a PDF or DOCX resume to get started.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {resumes.map((resume) => (
+                      <div
+                        key={resume.id}
+                        className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center"
+                      >
+                        <div>
+                          <p className="font-semibold text-slate-800">
+                            {resume.filename}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            Uploaded{" "}
+                            {new Date(resume.created_at).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => handleResumeDelete(resume.id)}
+                          disabled={deletingResumeId === resume.id}
+                          className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {deletingResumeId === resume.id ? "Deleting..." : "Delete"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
           ) : (
             <section className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-blue-50 text-2xl text-blue-600">
