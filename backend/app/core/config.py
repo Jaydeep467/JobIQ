@@ -5,7 +5,7 @@ class Settings(BaseSettings):
     app_name: str = "JobIQ API"
     app_version: str = "0.1.0"
     environment: str = "development"
-    frontend_url: str = "http://localhost:3000"
+    frontend_url: str = "http://127.0.0.1:3100"
 
     jwt_secret_key: str = "dev-only-change-this-secret"
     jwt_algorithm: str = "HS256"

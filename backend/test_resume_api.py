@@ -29,6 +29,10 @@ class FakeDB:
     def add(self, obj):
         self.added_objects.append(obj)
 
+    def delete(self, obj):
+        if obj in self.resumes:
+            self.resumes.remove(obj)
+
     def commit(self):
         self.committed = True
 
@@ -639,3 +643,59 @@ def test_match_another_users_resume_against_saved_job_returns_404():
     assert response.json()["detail"] == "Resume not found"
     assert fake_db.committed is False
 
+
+def test_delete_resume_success(monkeypatch, tmp_path):
+    resume_file = tmp_path / "resume.pdf"
+    resume_file.write_bytes(b"fake resume content")
+
+    resume = Resume(
+        id=10,
+        user_id=123,
+        filename="resume.pdf",
+        file_path=str(resume_file),
+        extracted_text="Resume text",
+        parsed_data={"skills": ["Python"]},
+    )
+
+    fake_db.resumes.clear()
+    fake_db.resumes.append(resume)
+    fake_db.committed = False
+
+    response = client.delete("/resumes/10")
+
+    assert response.status_code == 200
+    assert response.json()["message"] == "Resume deleted successfully"
+    assert not resume_file.exists()
+    assert fake_db.committed is True
+
+
+def test_delete_resume_not_found():
+    fake_db.resumes.clear()
+
+    response = client.delete("/resumes/999")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Resume not found"
+
+
+def test_delete_another_users_resume_returns_404(tmp_path):
+    resume_file = tmp_path / "another_user_resume.pdf"
+    resume_file.write_bytes(b"another user's resume")
+
+    resume = Resume(
+        id=20,
+        user_id=456,
+        filename="another_user_resume.pdf",
+        file_path=str(resume_file),
+        extracted_text="Resume text",
+        parsed_data={"skills": ["Java"]},
+    )
+
+    fake_db.resumes.clear()
+    fake_db.resumes.append(resume)
+
+    response = client.delete("/resumes/20")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Resume not found"
+    assert resume_file.exists()

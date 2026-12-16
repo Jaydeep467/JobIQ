@@ -230,3 +230,35 @@ def match_resume_against_saved_job(
         "job_id": job.id,
         **match_result,
     }
+
+
+@router.delete("/{resume_id}")
+def delete_resume(
+    resume_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    resume = (
+        db.query(Resume)
+        .filter(
+            Resume.id == resume_id,
+            Resume.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if resume is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Resume not found",
+        )
+
+    file_path = Path(resume.file_path)
+
+    if file_path.exists():
+        file_path.unlink()
+
+    db.delete(resume)
+    db.commit()
+
+    return {"message": "Resume deleted successfully"}
